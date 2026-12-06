@@ -7,6 +7,7 @@ const multer = require('multer');
 const { pool } = require('../database');
 const { requireRole } = require('../auth-middleware');
 const { dateOut, dentistOut, serviceOut, userOut } = require('../mappers');
+const { buildListQuery } = require('../list-query');
 
 const router = express.Router();
 const uploadDirectory = path.join(__dirname, '..', 'uploads');
@@ -68,7 +69,12 @@ const upload = multer({
   storage,
   limits: { fileSize: 10 * 1024 * 1024, files: 1 },
   fileFilter(req, file, callback) {
-    callback(acceptedTypes.has(file.mimetype) ? null : new Error('Upload a PDF, JPG, or PNG document.'), acceptedTypes.has(file.mimetype));
+    if (!acceptedTypes.has(file.mimetype)) {
+      const error = new Error('Upload a PDF, JPG, or PNG document.');
+      error.status = 400;
+      return callback(error);
+    }
+    callback(null, true);
   },
 });
 
@@ -362,18 +368,43 @@ function followUpScope(user, parameter = 1) {
 
 router.get('/follow-ups', requireRole('Administrator', 'Clinic Owner', 'Clinic Staff', 'Dentist', 'Patient'), handle(async (req, res) => {
   const scope = followUpScope(req.session.user);
+  const list = buildListQuery('follow_ups', req.query, scope, 'f');
+  const from = 'follow_ups f JOIN patients p ON p.id = f.patient_id JOIN dentists d ON d.id = f.dentist_id';
+  const order = 'f.scheduled_date ASC, f.id ASC';
+  if (!list.paginated) {
+    const result = await pool.query(
+      `SELECT f.*, p.name AS patient_name, d.name AS dentist_name FROM ${from} ${list.where} ORDER BY ${order}`,
+      list.params
+    );
+    return res.json(result.rows.map((row) => ({
+      id: row.id, patientId: row.patient_id, patientName: row.patient_name, dentistId: row.dentist_id,
+      dentistName: row.dentist_name, clinicId: row.clinic_id, appointmentId: row.appointment_id,
+      recordId: row.record_id, date: dateOut(row.scheduled_date), reason: row.reason, notes: row.notes,
+      status: row.status, rejectionReason: row.rejection_reason, createdAt: row.created_at,
+    })));
+  }
+
+  const countResult = await pool.query(`SELECT count(*)::int AS total FROM ${from} ${list.where}`, list.params);
+  const params = [...list.params, list.pageSize, list.offset];
   const result = await pool.query(
-    `SELECT f.*, p.name AS patient_name, d.name AS dentist_name
-     FROM follow_ups f JOIN patients p ON p.id = f.patient_id JOIN dentists d ON d.id = f.dentist_id
-     ${scope.sql ? `WHERE ${scope.sql}` : ''} ORDER BY f.scheduled_date DESC, f.id DESC`,
-    scope.params
+    `SELECT f.*, p.name AS patient_name, d.name AS dentist_name FROM ${from} ${list.where}
+     ORDER BY ${order} LIMIT $${params.length - 1} OFFSET $${params.length}`,
+    params
   );
-  res.json(result.rows.map((row) => ({
+  const items = result.rows.map((row) => ({
     id: row.id, patientId: row.patient_id, patientName: row.patient_name, dentistId: row.dentist_id,
     dentistName: row.dentist_name, clinicId: row.clinic_id, appointmentId: row.appointment_id,
     recordId: row.record_id, date: dateOut(row.scheduled_date), reason: row.reason, notes: row.notes,
     status: row.status, rejectionReason: row.rejection_reason, createdAt: row.created_at,
-  })));
+  }));
+  const total = countResult.rows[0].total;
+  res.json({
+    items,
+    total,
+    page: list.page,
+    pageSize: list.pageSize,
+    totalPages: Math.ceil(total / list.pageSize),
+  });
 }));
 
 router.post('/follow-ups', requireRole('Administrator', 'Dentist', 'Clinic Owner'), handle(async (req, res) => {

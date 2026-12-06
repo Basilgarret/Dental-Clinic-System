@@ -7,6 +7,8 @@ const state = {
   currentUser: null,
   currentView: null,
   clinic: null,
+  dashboardSummary: null,
+  reportSummary: null,
   clinics: [],
   followUps: [],
   notifications: [],

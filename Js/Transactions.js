@@ -2,22 +2,29 @@
    TRANSACTIONS MODULE
 ====================================================================== */
 let txFilter = 'All';
-function renderTransactions(){
+let transactionPage = 1;
+let txSearch = '';
+let txSearchTimer;
+async function renderTransactions(){
   const role = state.currentUser.role;
   const canEdit = role==='Administrator' || role==='Clinic Staff';
   const root = document.getElementById('view-content');
-  let list = state.transactions.slice();
-  if(role==='Patient') list = list.filter(t=>t.patientId===state.currentUser.id);
-  if(txFilter!=='All') list = list.filter(t=>t.status===txFilter);
-  list = list.sort((a,b)=> b.date.localeCompare(a.date));
-
-  const totalDue = list.filter(t=>t.status!=='Paid').reduce((s,t)=>s+t.amount,0);
+  root.innerHTML = '<div class="panel"><div class="panel-body">Loading transactions…</div></div>';
+  const filters = {};
+  if(txFilter!=='All') filters.status=txFilter;
+  if(txSearch.trim()) filters.search=txSearch.trim();
+  const result = await apiGetPage('/transactions', transactionPage, filters);
+  const list = result.items;
+  state.transactions = list;
+  const summary = state.dashboardSummary || await apiGet('/dashboard/summary');
+  state.dashboardSummary = summary;
+  const totalDue = Number(summary.outstandingAmount || 0);
 
   root.innerHTML = `
     <div class="stat-grid" style="grid-template-columns:repeat(3,1fr); margin-bottom:20px;">
       <div class="stat-card"><div class="label">${role==='Patient'?'Your balance due':'Total outstanding'}</div><div class="value">${formatMoney(totalDue)}</div><div class="hint">Pending + overdue</div></div>
-      <div class="stat-card"><div class="label">Paid invoices</div><div class="value">${state.transactions.filter(t=> (role==='Patient'?t.patientId===state.currentUser.id:true) && t.status==='Paid').length}</div><div class="hint">Settled in full</div></div>
-      <div class="stat-card"><div class="label">Overdue invoices</div><div class="value">${state.transactions.filter(t=> (role==='Patient'?t.patientId===state.currentUser.id:true) && t.status==='Overdue').length}</div><div class="hint">Needs follow-up</div></div>
+      <div class="stat-card"><div class="label">Paid invoices</div><div class="value">${summary.paidTransactions || 0}</div><div class="hint">Settled in full</div></div>
+      <div class="stat-card"><div class="label">Overdue invoices</div><div class="value">${summary.overdueTransactions || 0}</div><div class="hint">Needs follow-up</div></div>
     </div>
     <div class="panel">
       <div class="panel-header">
@@ -25,15 +32,22 @@ function renderTransactions(){
           <select class="filter-select" id="tx-filter">
             ${['All','Paid','Pending','Overdue'].map(s=>`<option value="${s}" ${txFilter===s?'selected':''}>${s==='All'?'All statuses':s}</option>`).join('')}
           </select>
+            <div class="search-box">${ICONS.search}<input type="search" id="tx-search" placeholder="Search transactions…" value="${escapeHtml(txSearch)}"></div>
         </div>
         ${canEdit ? `<button class="btn btn-primary" id="add-tx-btn">${ICONS.plus} Record transaction</button>` : ''}
       </div>
       <div class="panel-body">
         ${list.length ? buildTxTable(list, role, canEdit) : emptyState('No transactions found', 'Billing records will appear here.')}
       </div>
+      ${paginationMarkup(result)}
     </div>`;
 
-  document.getElementById('tx-filter').addEventListener('change', (e)=>{ txFilter = e.target.value; renderTransactions(); });
+  bindPagination(root, page=>{ transactionPage = page; renderTransactions(); });
+  document.getElementById('tx-filter').addEventListener('change', (e)=>{ txFilter = e.target.value; transactionPage = 1; renderTransactions(); });
+  document.getElementById('tx-search').addEventListener('input',e=>{
+    txSearch=e.target.value;transactionPage=1;clearTimeout(txSearchTimer);
+    txSearchTimer=setTimeout(()=>renderTransactions(),250);
+  });
   if(canEdit) document.getElementById('add-tx-btn').addEventListener('click', ()=> openTransactionForm('add'));
 
   root.querySelectorAll('[data-edit-tx]').forEach(el=> el.addEventListener('click', ()=> openTransactionForm('edit', el.dataset.editTx)));
@@ -42,6 +56,7 @@ function renderTransactions(){
       try{
         await apiDelete('/transactions/' + el.dataset.deleteTx);
         state.transactions = state.transactions.filter(t=>t.id!==el.dataset.deleteTx);
+        state.dashboardSummary = null;
         showToast('Transaction deleted.', 'success');
         renderNotifications();
         renderTransactions();
@@ -56,6 +71,7 @@ function renderTransactions(){
       try{
         const updated = await apiPatch('/transactions/' + t.id + '/status', { status: 'Paid' });
         Object.assign(t, updated);
+        state.dashboardSummary = null;
         showToast('Payment recorded. Thank you!', 'success');
         renderNotifications();
         renderTransactions();
@@ -143,6 +159,7 @@ function openTransactionForm(mode, id){
         state.transactions.push(newTx);
         showToast('Transaction recorded.', 'success');
       }
+      state.dashboardSummary = null;
       closeModal();
       renderNotifications();
       renderTransactions();

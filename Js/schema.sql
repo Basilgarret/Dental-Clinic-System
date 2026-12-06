@@ -281,3 +281,31 @@ CREATE TABLE IF NOT EXISTS notifications (
 
 CREATE INDEX IF NOT EXISTS notifications_user_unread_idx ON notifications (user_id, created_at DESC) WHERE read_at IS NULL;
 CREATE INDEX IF NOT EXISTS follow_ups_patient_date_idx ON follow_ups (patient_id, scheduled_date);
+
+CREATE INDEX IF NOT EXISTS patients_dentist_registered_idx ON patients (dentist_id, registered DESC, id);
+CREATE INDEX IF NOT EXISTS appointments_date_id_idx ON appointments (date DESC, id DESC);
+CREATE INDEX IF NOT EXISTS appointments_patient_date_id_idx ON appointments (patient_id, date DESC, id DESC);
+CREATE INDEX IF NOT EXISTS appointments_dentist_date_id_idx ON appointments (dentist_id, date DESC, id DESC);
+CREATE INDEX IF NOT EXISTS appointments_status_date_id_idx ON appointments (status, date DESC, id DESC);
+CREATE INDEX IF NOT EXISTS dental_records_patient_date_id_idx ON dental_records (patient_id, date DESC, id DESC);
+CREATE INDEX IF NOT EXISTS dental_records_dentist_date_id_idx ON dental_records (dentist_id, date DESC, id DESC);
+CREATE INDEX IF NOT EXISTS prescriptions_patient_date_id_idx ON prescriptions (patient_id, date DESC, id DESC);
+CREATE INDEX IF NOT EXISTS prescriptions_dentist_date_id_idx ON prescriptions (dentist_id, date DESC, id DESC);
+CREATE INDEX IF NOT EXISTS prescriptions_active_patient_idx ON prescriptions (patient_id) WHERE status = 'Active';
+CREATE INDEX IF NOT EXISTS transactions_patient_date_id_idx ON transactions (patient_id, date DESC, id DESC);
+CREATE INDEX IF NOT EXISTS transactions_dentist_date_id_idx ON transactions (dentist_id, date DESC, id DESC);
+CREATE INDEX IF NOT EXISTS transactions_status_date_id_idx ON transactions (status, date DESC, id DESC);
+CREATE INDEX IF NOT EXISTS follow_ups_dentist_date_id_idx ON follow_ups (dentist_id, scheduled_date, id);
+CREATE INDEX IF NOT EXISTS follow_ups_clinic_date_id_idx ON follow_ups (clinic_id, scheduled_date, id);
+CREATE INDEX IF NOT EXISTS notifications_user_created_id_idx ON notifications (user_id, created_at DESC, id DESC);
+
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE INDEX IF NOT EXISTS appointments_type_trgm_idx ON appointments USING gin (type gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS appointments_notes_trgm_idx ON appointments USING gin (notes gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS dental_records_search_trgm_idx
+  ON dental_records USING gin (procedure_name gin_trgm_ops, diagnosis gin_trgm_ops, notes gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS prescriptions_notes_trgm_idx ON prescriptions USING gin (notes gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS transactions_search_trgm_idx
+  ON transactions USING gin (description gin_trgm_ops, method gin_trgm_ops, status gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS follow_ups_search_trgm_idx
+  ON follow_ups USING gin (reason gin_trgm_ops, notes gin_trgm_ops);

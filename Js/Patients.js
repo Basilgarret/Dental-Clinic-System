@@ -154,12 +154,19 @@ function openPatientDetail(id){
   }));
 }
 
-function renderPatientProfileTab(id, tab){
+async function renderPatientProfileTab(id, tab){
   const p = findPatient(id);
   const root = document.getElementById('patient-profile-content');
-  const appointments = state.appointments.filter(item=>item.patientId===id).sort((a,b)=>b.date.localeCompare(a.date));
-  const records = state.dentalRecords.filter(item=>item.patientId===id).sort((a,b)=>b.date.localeCompare(a.date));
-  const transactions = state.transactions.filter(item=>item.patientId===id).sort((a,b)=>b.date.localeCompare(a.date));
+  root.innerHTML = '<div class="profile-loading">Loading patient history…</div>';
+  try{
+    const [appointmentPage, recordPage, transactionPage] = await Promise.all([
+      apiGetPage('/appointments', 1, {patientId:id}, 100),
+      apiGetPage('/records', 1, {patientId:id}, 100),
+      tab==='billing' ? apiGetPage('/transactions', 1, {patientId:id}, 100) : Promise.resolve({items:[]}),
+    ]);
+    const appointments = appointmentPage.items.sort((a,b)=>b.date.localeCompare(a.date));
+    const records = recordPage.items.sort((a,b)=>b.date.localeCompare(a.date));
+    const transactions = transactionPage.items.sort((a,b)=>b.date.localeCompare(a.date));
   const latestVisit = records[0] || appointments.find(item=>item.status==='Completed');
 
   if(tab==='overview'){
@@ -180,5 +187,8 @@ function renderPatientProfileTab(id, tab){
     root.innerHTML = appointments.length ? `<div class="profile-appointment-list">${appointments.map(item=>`<div class="profile-list-row"><div><strong>${escapeHtml(item.type)}</strong><span>${formatDate(item.date)} · ${escapeHtml(item.time)} · ${escapeHtml(dentistName(item.dentistId))}</span></div>${statusBadge(item.status)}</div>`).join('')}</div>` : emptyState('No appointments yet', 'Scheduled and completed visits will appear here.');
   }else{
     root.innerHTML = transactions.length ? `<div class="profile-appointment-list">${transactions.map(item=>`<div class="profile-list-row"><div><strong>${escapeHtml(item.description)}</strong><span>${formatDate(item.date)} · ${escapeHtml(item.method)}</span></div><div class="profile-billing-total"><strong>${formatMoney(item.amount)}</strong>${statusBadge(item.status)}</div></div>`).join('')}</div>` : emptyState('No billing records yet', 'Transactions for this patient will appear here.');
+  }
+  }catch(error){
+    root.innerHTML = emptyState('Unable to load patient history', error.message);
   }
 }

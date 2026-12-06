@@ -166,12 +166,17 @@ function openAdminUserForm(clinics){
   document.getElementById('admin-user-form').addEventListener('submit',async event=>{event.preventDefault();const {valid,values}=validateFields(fields);if(!valid)return;values.clinicId=values.clinicId||null;try{await apiPost('/admin/users',values);closeModal();showToast('Account created.','success');renderAdminUsers();}catch(error){showToast(error.message,'error');}});
 }
 
-function renderFollowUps(){
+let followUpPage=1;
+async function renderFollowUps(){
   const root=document.getElementById('view-content');
   const role=state.currentUser.role;
   const canCreate=['Administrator','Dentist','Clinic Owner'].includes(role);
-  const list=(state.followUps||[]).slice().sort((a,b)=>a.date.localeCompare(b.date));
-  root.innerHTML=`<div class="view-header"><div><h1>Follow-ups</h1><p>Track planned care after a visit.</p></div>${canCreate?`<button class="btn btn-primary" id="add-follow-up">${ICONS.plus} Create follow-up</button>`:''}</div>${list.length?`<div class="panel"><div class="panel-body"><table><thead><tr><th>Patient</th><th>Date</th><th>Reason</th><th>Dentist</th><th>Status</th><th></th></tr></thead><tbody>${list.map(item=>`<tr><td>${escapeHtml(item.patientName||patientName(item.patientId))}</td><td>${formatDate(item.date)}</td><td>${escapeHtml(item.reason)}</td><td>${escapeHtml(item.dentistName||dentistName(item.dentistId))}</td><td>${statusBadge(item.status)}</td><td>${canCreate&&item.status==='Scheduled'?`<button class="btn btn-outline btn-sm" data-complete-follow-up="${item.id}">Complete</button>`:''}</td></tr>`).join('')}</tbody></table></div></div>`:emptyState('No follow-ups yet','Follow-up plans created by the care team will appear here.')}`;
+  root.innerHTML='<div class="panel"><div class="panel-body">Loading follow-ups…</div></div>';
+  const result=await apiGetPage('/follow-ups',followUpPage,{});
+  const list=result.items;
+  state.followUps=list;
+  root.innerHTML=`<div class="view-header"><div><h1>Follow-ups</h1><p>Track planned care after a visit.</p></div>${canCreate?`<button class="btn btn-primary" id="add-follow-up">${ICONS.plus} Create follow-up</button>`:''}</div><div class="panel">${list.length?`<div class="panel-body"><table><thead><tr><th>Patient</th><th>Date</th><th>Reason</th><th>Dentist</th><th>Status</th><th></th></tr></thead><tbody>${list.map(item=>`<tr><td>${escapeHtml(item.patientName||patientName(item.patientId))}</td><td>${formatDate(item.date)}</td><td>${escapeHtml(item.reason)}</td><td>${escapeHtml(item.dentistName||dentistName(item.dentistId))}</td><td>${statusBadge(item.status)}</td><td>${canCreate&&item.status==='Scheduled'?`<button class="btn btn-outline btn-sm" data-complete-follow-up="${item.id}">Complete</button>`:''}</td></tr>`).join('')}</tbody></table></div>`:emptyState('No follow-ups yet','Follow-up plans created by the care team will appear here.')}${paginationMarkup(result)}</div>`;
+  bindPagination(root,page=>{followUpPage=page;renderFollowUps().catch(error=>showToast(error.message,'error'));});
   document.getElementById('add-follow-up')?.addEventListener('click',openFollowUpForm);
   root.querySelectorAll('[data-complete-follow-up]').forEach(button=>button.addEventListener('click',async()=>{try{const updated=await apiPatch(`/follow-ups/${button.dataset.completeFollowUp}/status`,{status:'Completed'});const item=state.followUps.find(value=>String(value.id)===String(updated.id));if(item)item.status=updated.status;renderFollowUps();}catch(error){showToast(error.message,'error');}}));
 }
@@ -186,5 +191,5 @@ async function openFollowUpForm(){
   const dentistField={key:'dentistId',label:'Dentist',type:'select',required:true,options:role==='Dentist'?[{value:state.currentUser.id,label:state.currentUser.name}]:followUpDentists.map(dentist=>({value:dentist.id,label:dentist.name}))};
   const fields=[{key:'patientId',label:'Patient',type:'select',required:true,options:()=>state.patients.map(patient=>({value:patient.id,label:patient.name}))},dentistField,{key:'date',label:'Follow-up date',type:'date',required:true,notPast:true},{key:'reason',label:'Reason',type:'text',required:true},{key:'notes',label:'Notes for patient',type:'textarea',required:false}];
   openModal(`<div class="modal-header"><h3>Create follow-up</h3><button class="modal-close" data-close-modal>${ICONS.close}</button></div><form id="follow-up-form"><div class="modal-body">${fields.map(field=>fieldHtml(field,'')).join('')}</div><div class="modal-footer"><button type="button" class="btn btn-outline" data-close-modal>Cancel</button><button type="submit" class="btn btn-primary">Save follow-up</button></div></form>`);bindModalClose();
-  document.getElementById('follow-up-form').addEventListener('submit',async event=>{event.preventDefault();const {valid,values}=validateFields(fields);if(!valid)return;try{const followUp=await apiPost('/follow-ups',values);state.followUps.push(followUp);closeModal();showToast('Follow-up scheduled.','success');renderFollowUps();}catch(error){showToast(error.message,'error');}});
+  document.getElementById('follow-up-form').addEventListener('submit',async event=>{event.preventDefault();const {valid,values}=validateFields(fields);if(!valid)return;try{await apiPost('/follow-ups',values);followUpPage=1;closeModal();showToast('Follow-up scheduled.','success');renderFollowUps();}catch(error){showToast(error.message,'error');}});
 }

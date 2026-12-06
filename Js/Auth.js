@@ -247,9 +247,12 @@ async function handleAuthLink(){
   try{
     const result=await apiPost('/auth/verify-email',{token:verifyToken});
     window.history.replaceState(null,'',window.location.pathname);
-    if(!result.user) throw new Error('Email verified, but your session could not be started. Please sign in.');
-    await logIn(result.user);
-    if(!result.notificationSent) showToast(result.message,'info');
+    const loginError=document.getElementById('login-error');
+    loginError.textContent='';
+    loginError.classList.remove('show');
+    clearAuthFeedback('login-feedback');
+    showAuthView('login-view');
+    showAuthFeedback('login-feedback',result.message,result.notificationSent?'success':'warning');
     return 'verified';
   }catch(error){
     showAuthFeedback('login-feedback',error.message);
@@ -292,7 +295,7 @@ document.getElementById('logout-btn').addEventListener('click', ()=>{
 function renderSidebarNav(){
   const role = state.currentUser.role;
   const nav = document.getElementById('sidebar-nav');
-  const requestedCount = state.appointments.filter(a=>a.status==='Requested').length;
+  const requestedCount = state.dashboardSummary?.pendingAppointments || 0;
   nav.innerHTML = MENUS[role].map(item=>{
     const badge = (item.key==='appointments' && (role==='Administrator'||role==='Clinic Staff') && requestedCount>0)
       ? `<span class="nav-badge">${requestedCount}</span>` : '';
@@ -340,7 +343,15 @@ function navigateTo(view){
     records: renderRecords, prescriptions: renderPrescriptions, transactions: renderTransactions,
     profile: renderProfile,
   };
-  (renderers[view] || function(){ document.getElementById('view-content').innerHTML=''; })();
+  const renderResult = (renderers[view] || function(){ document.getElementById('view-content').innerHTML=''; })();
+  let renderPromise = null;
+  if(renderResult && typeof renderResult.catch === 'function'){
+    renderPromise = renderResult.catch(error=>{
+      console.error('View failed to load:', error);
+      document.getElementById('view-content').innerHTML = emptyState('Unable to load this view', error.message);
+    });
+  }
   document.getElementById('view-content').scrollTop = 0;
   window.scrollTo(0,0);
+  return renderPromise;
 }

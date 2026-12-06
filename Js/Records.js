@@ -1,26 +1,35 @@
 /* ======================================================================
    DENTAL RECORDS MODULE
 ====================================================================== */
-function renderRecords(){
+let recordPage = 1;
+let recordSearch = '';
+let recordSearchTimer;
+async function renderRecords(){
   const role = state.currentUser.role;
   const canEdit = role==='Administrator' || role==='Dentist';
   const root = document.getElementById('view-content');
-  let list = state.dentalRecords.slice();
-  if(role==='Dentist') list = list.filter(r=>r.dentistId===state.currentUser.id);
-  if(role==='Patient') list = list.filter(r=>r.patientId===state.currentUser.id);
-  list = list.sort((a,b)=> b.date.localeCompare(a.date));
+  root.innerHTML = '<div class="panel"><div class="panel-body">Loading dental records…</div></div>';
+  const result = await apiGetPage('/records', recordPage, recordSearch.trim()?{search:recordSearch.trim()}:{});
+  const list = result.items;
+  state.dentalRecords = list;
 
   root.innerHTML = `
     <div class="panel">
       <div class="panel-header">
-        <h3>${role==='Patient' ? 'Your treatment history' : 'All dental records'}</h3>
+        <div class="toolbar"><h3>${role==='Patient' ? 'Your treatment history' : 'All dental records'}</h3><div class="search-box">${ICONS.search}<input type="search" id="record-search" placeholder="Search records…" value="${escapeHtml(recordSearch)}"></div></div>
         ${canEdit ? `<button class="btn btn-primary" id="add-record-btn">${ICONS.plus} Add record</button>` : ''}
       </div>
       <div class="panel-body">
         ${list.length ? buildRecordTable(list, role, canEdit) : emptyState('No dental records yet', 'Treatment history will appear here once recorded by a dentist.')}
       </div>
+      ${paginationMarkup(result)}
     </div>`;
 
+  bindPagination(root, page=>{ recordPage = page; renderRecords(); });
+  document.getElementById('record-search').addEventListener('input',e=>{
+    recordSearch=e.target.value;recordPage=1;clearTimeout(recordSearchTimer);
+    recordSearchTimer=setTimeout(()=>renderRecords(),250);
+  });
   if(canEdit) document.getElementById('add-record-btn').addEventListener('click', ()=> openRecordForm('add'));
   root.querySelectorAll('[data-view-record]').forEach(el=> el.addEventListener('click', ()=> openRecordDetail(el.dataset.viewRecord)));
   root.querySelectorAll('[data-edit-record]').forEach(el=> el.addEventListener('click', ()=> openRecordForm('edit', el.dataset.editRecord)));

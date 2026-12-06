@@ -264,26 +264,31 @@ router.post('/auth/verify-email', handle(async (req, res) => {
       transactionOpen = false;
       return res.status(400).json({ error: 'This verification link is invalid or expired.' });
     }
-    await client.query('UPDATE users SET email_verified_at = COALESCE(email_verified_at, CURRENT_TIMESTAMP) WHERE id = $1', [result.rows[0].user_id]);
+    const verification = await client.query(
+      'UPDATE users SET email_verified_at = COALESCE(email_verified_at, CURRENT_TIMESTAMP) WHERE id = $1 RETURNING id',
+      [result.rows[0].id]
+    );
+    if (!verification.rowCount) {
+      await client.query('ROLLBACK');
+      transactionOpen = false;
+      return res.status(400).json({ error: 'This verification link is invalid or expired.' });
+    }
     await client.query('DELETE FROM auth_tokens WHERE token_hash = $1', [tokenHash]);
     await client.query('COMMIT');
     transactionOpen = false;
-    const publicUser = userOut(result.rows[0]);
-    await startSession(req, publicUser);
     try {
       await sendEmail({
         to: result.rows[0].email,
         subject: 'Your Clearview Family Dental account is verified',
-        text: `Hello ${result.rows[0].name},\n\nYour email address has been verified and your account is ready to use.`,
+        text: `Hello ${result.rows[0].name},\n\nYour email address has been verified. You can now sign in to your account.`,
       });
-      res.json({ success: true, user: publicUser, notificationSent: true, message: 'Your email is verified.' });
+      res.json({ success: true, notificationSent: true, message: 'Your email is verified. Please sign in.' });
     } catch (mailError) {
       console.error('Account verification notification failed:', mailError.message);
       res.json({
         success: true,
-        user: publicUser,
         notificationSent: false,
-        message: `Your email is verified, but the confirmation notification could not be sent. ${mailError.message}`,
+        message: `Your email is verified, but the confirmation notification could not be sent. ${mailError.message} Please sign in.`,
       });
     }
   } catch (error) {
@@ -570,6 +575,180 @@ function resourceScope(table, user, parameter = 1) {
   }
   return { sql: 'FALSE', params: [] };
 }
+
+function scopeWhere(scope, condition = '') {
+  const clauses = [scope.sql, condition].filter(Boolean);
+  return clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+}
+
+router.get('/dashboard/summary', requireAuth, handle(async (req, res) => {
+  const user = req.session.user;
+  const scopes = {
+    patients: resourceScope('patients', user),
+    appointments: resourceScope('appointments', user),
+    records: resourceScope('dental_records', user),
+    prescriptions: resourceScope('prescriptions', user),
+    transactions: resourceScope('transactions', user),
+  };
+  const params = user.role === 'Administrator' ? [] : [user.id];
+  const [statsResult, activityResult] = await Promise.all([
+    pool.query(
+      `WITH patient_stats AS (
+         SELECT count(*)::int AS patients FROM patients ${scopeWhere(scopes.patients)}
+       ), appointment_stats AS (
+         SELECT count(*)::int AS appointments,
+           count(*) FILTER (WHERE date = CURRENT_DATE AND status <> 'Cancelled')::int AS appointments_today,
+           count(*) FILTER (WHERE status IN ('Requested', 'Reschedule Requested'))::int AS pending_appointments,
+           count(*) FILTER (WHERE status = 'Completed')::int AS completed_appointments
+         FROM appointments ${scopeWhere(scopes.appointments)}
+       ), prescription_stats AS (
+         SELECT count(*) FILTER (WHERE status = 'Active')::int AS active_prescriptions
+         FROM prescriptions ${scopeWhere(scopes.prescriptions)}
+       ), transaction_stats AS (
+         SELECT count(*) FILTER (WHERE status IN ('Pending', 'Overdue'))::int AS pending_transactions,
+           count(*) FILTER (WHERE status = 'Paid')::int AS paid_transactions,
+           count(*) FILTER (WHERE status = 'Overdue')::int AS overdue_transactions,
+           COALESCE(sum(amount) FILTER (WHERE status = 'Paid'), 0) AS paid_amount,
+           COALESCE(sum(amount) FILTER (WHERE status <> 'Paid'), 0) AS outstanding_amount
+         FROM transactions ${scopeWhere(scopes.transactions)}
+       )
+       SELECT * FROM patient_stats CROSS JOIN appointment_stats
+         CROSS JOIN prescription_stats CROSS JOIN transaction_stats`,
+      params
+    ),
+    pool.query(
+      `SELECT
+        COALESCE((SELECT json_agg(to_jsonb(a)) FROM (
+          SELECT * FROM appointments ${scopeWhere(scopes.appointments, "date = CURRENT_DATE AND status <> 'Cancelled'")}
+          ORDER BY time, id LIMIT 20
+        ) a), '[]'::json) AS today_appointments,
+        COALESCE((SELECT json_agg(to_jsonb(a)) FROM (
+          SELECT * FROM appointments ${scopeWhere(scopes.appointments, "date >= CURRENT_DATE AND status NOT IN ('Cancelled', 'Completed')")}
+          ORDER BY date, time, id LIMIT 20
+        ) a), '[]'::json) AS upcoming_appointments,
+        COALESCE((SELECT json_agg(to_jsonb(a)) FROM (
+          SELECT * FROM appointments ${scopeWhere(scopes.appointments, "status IN ('Requested', 'Reschedule Requested')")}
+          ORDER BY date, time, id LIMIT 20
+        ) a), '[]'::json) AS requested_appointments,
+        COALESCE((SELECT json_agg(to_jsonb(a)) FROM (
+          SELECT * FROM appointments ${scopeWhere(scopes.appointments)}
+          ORDER BY date DESC, time DESC, id DESC LIMIT 5
+        ) a), '[]'::json) AS recent_appointments,
+        COALESCE((SELECT json_agg(json_build_object(
+          'dentistId', d.dentist_id, 'count', d.appointments, 'today', d.today, 'nextDate', d.next_date
+        )) FROM (
+          SELECT dentist_id, count(*)::int AS appointments,
+            count(*) FILTER (WHERE date = CURRENT_DATE AND status <> 'Cancelled')::int AS today,
+            min(date) FILTER (WHERE date >= CURRENT_DATE AND status <> 'Cancelled') AS next_date
+          FROM appointments ${scopeWhere(scopes.appointments)}
+          GROUP BY dentist_id
+        ) d), '[]'::json) AS appointments_by_dentist,
+        COALESCE((SELECT json_agg(to_jsonb(recent)) FROM (
+          SELECT * FROM (
+            (SELECT 'patient'::text AS event_type, registered AS event_date, id AS entity_id,
+              'Patient registered'::text AS title, name AS detail, NULL::numeric AS amount
+             FROM patients ${scopeWhere(scopes.patients)}
+             ORDER BY registered DESC, id DESC LIMIT 5)
+            UNION ALL
+            (SELECT 'appointment', date, id, 'Appointment scheduled',
+              (SELECT name FROM patients WHERE id = appointments.patient_id) || ' · ' || type,
+              NULL::numeric
+             FROM appointments ${scopeWhere(scopes.appointments)}
+             ORDER BY date DESC, id DESC LIMIT 5)
+            UNION ALL
+            (SELECT 'record', date, id, 'Dental record updated',
+              (SELECT name FROM patients WHERE id = dental_records.patient_id) || ' · ' || procedure_name,
+              NULL::numeric
+             FROM dental_records ${scopeWhere(scopes.records)}
+             ORDER BY date DESC, id DESC LIMIT 5)
+            UNION ALL
+            (SELECT 'payment', date, id, 'Payment received',
+              (SELECT name FROM patients WHERE id = transactions.patient_id),
+              amount
+             FROM transactions ${scopeWhere(scopes.transactions, "status = 'Paid'")}
+             ORDER BY date DESC, id DESC LIMIT 5)
+          ) events
+          ORDER BY event_date DESC, entity_id DESC LIMIT 5
+        ) recent), '[]'::json) AS recent_activity`,
+      params
+    ),
+  ]);
+  const counts = statsResult.rows[0];
+  const activity = activityResult.rows[0];
+  res.json({
+    patients: counts.patients,
+    appointments: counts.appointments,
+    appointmentsToday: counts.appointments_today,
+    pendingAppointments: counts.pending_appointments,
+    completedAppointments: counts.completed_appointments,
+    activePrescriptions: counts.active_prescriptions,
+    pendingTransactions: counts.pending_transactions,
+    paidTransactions: counts.paid_transactions,
+    overdueTransactions: counts.overdue_transactions,
+    paidAmount: Number(counts.paid_amount),
+    outstandingAmount: Number(counts.outstanding_amount),
+    todayAppointments: activity.today_appointments.map(appointmentOut),
+    upcomingAppointments: activity.upcoming_appointments.map(appointmentOut),
+    requestedAppointmentList: activity.requested_appointments.map(appointmentOut),
+    recentAppointments: activity.recent_appointments.map(appointmentOut),
+    appointmentsByDentist: activity.appointments_by_dentist,
+    recentActivity: activity.recent_activity.map((event) => ({
+      type: event.event_type,
+      date: event.event_date,
+      title: event.title,
+      detail: event.detail,
+      amount: event.amount === null ? null : Number(event.amount),
+    })),
+  });
+}));
+
+router.get('/reports/summary', requireRole('Administrator', 'Clinic Staff'), handle(async (req, res) => {
+  const days = Number(req.query.days || 30);
+  if (![30, 90, 365].includes(days)) return res.status(400).json({ error: 'days must be 30, 90, or 365.' });
+  const user = req.session.user;
+  const appointmentScope = resourceScope('appointments', user);
+  const patientScope = resourceScope('patients', user);
+  const transactionScope = resourceScope('transactions', user);
+  const params = user.role === 'Administrator' ? [days] : [user.id, days];
+  const dateParam = user.role === 'Administrator' ? '$1' : '$2';
+  const range = `date >= CURRENT_DATE - ${dateParam}::int AND date <= CURRENT_DATE`;
+  const appointmentWhere = scopeWhere(appointmentScope, range);
+  const patientWhere = scopeWhere(patientScope, `registered >= CURRENT_DATE - ${dateParam}::int AND registered <= CURRENT_DATE`);
+  const transactionWhere = scopeWhere(transactionScope, range);
+  const [totals, statuses, services, dentistsInRange] = await Promise.all([
+    pool.query(
+      `SELECT
+        (SELECT count(*) FROM appointments ${appointmentWhere})::int AS appointments,
+        (SELECT count(*) FROM appointments ${scopeWhere(appointmentScope, `${range} AND status = 'Completed'`)})::int AS completed,
+        (SELECT COALESCE(sum(amount), 0) FROM transactions ${scopeWhere(transactionScope, `${range} AND status = 'Paid'`)}) AS collected,
+        (SELECT COALESCE(sum(amount), 0) FROM transactions ${scopeWhere(transactionScope, `${range} AND status <> 'Paid'`)}) AS outstanding,
+        (SELECT count(*) FROM patients ${patientWhere})::int AS patients`,
+      params
+    ),
+    pool.query(
+      `SELECT status, count(*)::int AS count FROM appointments ${appointmentWhere} GROUP BY status`,
+      params
+    ),
+    pool.query(
+      `SELECT type, count(*)::int AS count FROM appointments ${appointmentWhere}
+       GROUP BY type ORDER BY count DESC, type LIMIT 5`,
+      params
+    ),
+    pool.query(
+      `SELECT dentist_id, count(*)::int AS count FROM appointments ${appointmentWhere}
+       GROUP BY dentist_id ORDER BY count DESC`,
+      params
+    ),
+  ]);
+  res.json({
+    ...totals.rows[0],
+    collected: Number(totals.rows[0].collected),
+    outstanding: Number(totals.rows[0].outstanding),
+    statuses: statuses.rows,
+    services: services.rows,
+    dentists: dentistsInRange.rows,
+  });
+}));
 
 async function findAppointmentConflict(dentistId, date, time, excludeId = null) {
   if (!dentistId || !date || !time) return false;

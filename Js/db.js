@@ -1,7 +1,7 @@
 /* ======================================================================
    DATABASE LOADING
    The real database is PostgreSQL, reached through the API server
-   (see the separate dental-clinic-server project). This file's job is
+   (see server.js). This file's job is
    just to pull the current data into the browser's in-memory `dentists`
    / `state` arrays so the existing render functions can use them
    exactly as before. Individual add/edit/delete actions save themselves
@@ -11,32 +11,28 @@
 ====================================================================== */
 
 async function loadDB(user){
-  const transactionRequest = user.role === 'Dentist' ? Promise.resolve([]) : apiGet('/transactions');
-  const [dentistList, patientList, appointmentList, recordList, prescriptionList, transactionList, serviceList, clinicList, followUpList, notificationList] = await Promise.all([
+  const [dentistList, patientList, serviceList, clinicList, notificationList, dashboardSummary] = await Promise.all([
     apiGet('/dentists'),
     apiGet('/patients'),
-    apiGet('/appointments'),
-    apiGet('/records'),
-    apiGet('/prescriptions'),
-    transactionRequest,
     apiGet('/services'),
     apiGet('/clinics'),
-    apiGet('/follow-ups'),
     apiGet('/notifications'),
+    apiGet('/dashboard/summary'),
   ]);
 
   dentists.length = 0;
   dentistList.forEach(d => dentists.push(d));
 
   state.patients = patientList;
-  state.appointments = appointmentList;
-  state.dentalRecords = recordList;
-  state.prescriptions = prescriptionList;
-  state.transactions = transactionList;
+  state.appointments = [];
+  state.dentalRecords = [];
+  state.prescriptions = [];
+  state.transactions = [];
   state.services = serviceList;
   state.clinics = clinicList;
-  state.followUps = followUpList;
+  state.followUps = [];
   state.notifications = notificationList;
+  state.dashboardSummary = dashboardSummary;
 }
 
 // Used on the login/signup screen, before anyone is signed in: just the

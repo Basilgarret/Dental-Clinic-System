@@ -35,6 +35,17 @@ async function apiRequest(path, options){
 }
 
 function apiGet(path){ return apiRequest(path, { method: 'GET' }); }
+async function apiGetPage(path, page, params, pageSize){
+  const query = new URLSearchParams(Object.assign({}, params || {}, {
+    page: String(page),
+    pageSize: String(pageSize || 25),
+  }));
+  const result = await apiGet(`${path}?${query.toString()}`);
+  if(!result || !Array.isArray(result.items) || !Number.isInteger(result.totalPages)){
+    throw new Error('The server returned an invalid paginated response.');
+  }
+  return result;
+}
 function apiPost(path, body){ return apiRequest(path, { method: 'POST', body }); }
 function apiPut(path, body){ return apiRequest(path, { method: 'PUT', body }); }
 function apiPatch(path, body){ return apiRequest(path, { method: 'PATCH', body }); }

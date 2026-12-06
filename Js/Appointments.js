@@ -6,21 +6,30 @@ let apptViewMode = 'list';
 let apptFocusDate = todayISO();
 let apptDentistFilter = 'All';
 let apptTypeFilter = 'All';
-function renderAppointments(){
+let apptSearch = '';
+let apptPage = 1;
+let apptSearchTimer;
+async function renderAppointments(){
   const role = state.currentUser.role;
   const root = document.getElementById('view-content');
-  let list = state.appointments.slice();
-  if(role==='Dentist') list = list.filter(a=>a.dentistId===state.currentUser.id);
-  if(role==='Patient') list = list.filter(a=>a.patientId===state.currentUser.id);
-  if(apptFilter!=='All') list = list.filter(a=>a.status===apptFilter);
-  if(apptDentistFilter!=='All') list = list.filter(a=>a.dentistId===apptDentistFilter);
-  if(apptTypeFilter!=='All') list = list.filter(a=>a.type===apptTypeFilter);
-  if(apptViewMode==='day') list = list.filter(a=>a.date===apptFocusDate);
+  const filters = {};
+  if(apptFilter!=='All') filters.status = apptFilter;
+  if(apptDentistFilter!=='All') filters.dentistId = apptDentistFilter;
+  if(apptTypeFilter!=='All') filters.type = apptTypeFilter;
+  if(apptSearch.trim()) filters.search = apptSearch.trim();
+  if(apptViewMode==='day') {
+    filters.dateFrom = apptFocusDate;
+    filters.dateTo = apptFocusDate;
+  }
   if(apptViewMode==='week'){
     const [weekStart, weekEnd] = appointmentWeekRange(apptFocusDate);
-    list = list.filter(a=>a.date>=weekStart && a.date<=weekEnd);
+    filters.dateFrom = weekStart;
+    filters.dateTo = weekEnd;
   }
-  list = list.sort((a,b)=> a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+  root.innerHTML = '<div class="panel"><div class="panel-body">Loading appointments…</div></div>';
+  const result = await apiGetPage('/appointments', apptPage, filters);
+  const list = result.items;
+  state.appointments = list;
 
   const canManage = role==='Administrator' || role==='Clinic Staff' || role==='Clinic Owner';
   const canAdd = role!=='Dentist';
@@ -35,6 +44,7 @@ function renderAppointments(){
           </select>
           ${role==='Administrator'||role==='Clinic Staff' ? `<select class="filter-select" id="appt-dentist-filter"><option value="All">All dentists</option>${dentists.map(d=>`<option value="${escapeHtml(d.id)}" ${apptDentistFilter===d.id?'selected':''}>${escapeHtml(d.name)}</option>`).join('')}</select>` : ''}
           <select class="filter-select" id="appt-type-filter"><option value="All">All services</option>${APPT_TYPES.map(type=>`<option value="${escapeHtml(type)}" ${apptTypeFilter===type?'selected':''}>${escapeHtml(type)}</option>`).join('')}</select>
+          <div class="search-box">${ICONS.search}<input type="search" id="appt-search" placeholder="Search appointments…" value="${escapeHtml(apptSearch)}"></div>
           <div class="segmented-control" role="group" aria-label="Appointment view">${[['list','List'],['day','Day'],['week','Week']].map(([mode,label])=>`<button type="button" data-appt-view="${mode}" aria-pressed="${apptViewMode===mode}">${label}</button>`).join('')}</div>
           ${apptViewMode!=='list' ? `<label class="appointment-date-label"><span>${apptViewMode==='day'?'Day':'Week of'}</span><input type="date" id="appt-focus-date" value="${apptFocusDate}" aria-label="Choose appointment date"></label>` : ''}
         </div>
@@ -43,11 +53,17 @@ function renderAppointments(){
       <div class="panel-body">
         ${list.length ? buildApptTable(list, role, canManage) : emptyState('No appointments found', 'Adjust the filter, or schedule a new appointment.')}
       </div>
+      ${paginationMarkup(result)}
     </div>`;
 
-  document.getElementById('appt-filter').addEventListener('change', (e)=>{ apptFilter = e.target.value; renderAppointments(); });
-  document.getElementById('appt-type-filter').addEventListener('change', (e)=>{ apptTypeFilter = e.target.value; renderAppointments(); });
-  document.getElementById('appt-dentist-filter')?.addEventListener('change', (e)=>{ apptDentistFilter = e.target.value; renderAppointments(); });
+  bindPagination(root, page=>{ apptPage = page; renderAppointments(); });
+  document.getElementById('appt-search').addEventListener('input',e=>{
+    apptSearch=e.target.value;apptPage=1;clearTimeout(apptSearchTimer);
+    apptSearchTimer=setTimeout(()=>renderAppointments(),250);
+  });
+  document.getElementById('appt-filter').addEventListener('change', (e)=>{ apptFilter = e.target.value; apptPage = 1; renderAppointments(); });
+  document.getElementById('appt-type-filter').addEventListener('change', (e)=>{ apptTypeFilter = e.target.value; apptPage = 1; renderAppointments(); });
+  document.getElementById('appt-dentist-filter')?.addEventListener('change', (e)=>{ apptDentistFilter = e.target.value; apptPage = 1; renderAppointments(); });
   document.querySelectorAll('[data-appt-view]').forEach(button=>button.addEventListener('click', ()=>{ apptViewMode = button.dataset.apptView; renderAppointments(); }));
   document.getElementById('appt-focus-date')?.addEventListener('change', (e)=>{ apptFocusDate = e.target.value || todayISO(); renderAppointments(); });
   if(canAdd) document.getElementById('add-appt-btn').addEventListener('click', ()=> role==='Patient' ? navigateTo('clinics') : openAppointmentForm('add'));

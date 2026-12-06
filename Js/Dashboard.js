@@ -7,13 +7,14 @@ function renderDashboard(){
   const role = state.currentUser.role;
   const root = document.getElementById('view-content');
   const todayStr = todayISO();
+  const summary = state.dashboardSummary || {};
 
   if(role === 'Patient'){
     const pid = state.currentUser.id;
-    const myAppts = state.appointments.filter(a=>a.patientId===pid);
-    const upcoming = myAppts.filter(a=> a.date>=todayStr && (a.status==='Scheduled'||a.status==='Requested')).sort((a,b)=>a.date.localeCompare(b.date))[0];
-    const balance = state.transactions.filter(t=>t.patientId===pid && t.status!=='Paid').reduce((s,t)=>s+t.amount,0);
-    const activeRx = state.prescriptions.filter(r=>r.patientId===pid && r.status==='Active').length;
+    const myAppts = summary.recentAppointments || [];
+    const upcoming = (summary.upcomingAppointments || []).find(a=>a.date>=todayStr && (a.status==='Scheduled'||a.status==='Requested'));
+    const balance = Number(summary.outstandingAmount || 0);
+    const activeRx = summary.activePrescriptions || 0;
 
     root.innerHTML = `
       <div class="stat-grid">
@@ -34,7 +35,7 @@ function renderDashboard(){
         </div>
         <div class="stat-card">
           <div class="label">Total visits on file</div>
-          <div class="value">${myAppts.filter(a=>a.status==='Completed').length}</div>
+          <div class="value">${summary.completedAppointments || 0}</div>
           <div class="hint">Completed appointments</div>
         </div>
       </div>
@@ -82,15 +83,15 @@ function renderDashboard(){
 
   if(role === 'Dentist'){
     const did = state.currentUser.id;
-    const myAppts = state.appointments.filter(a=>a.dentistId===did);
-    const todays = myAppts.filter(a=>a.date===todayStr && a.status!=='Cancelled');
-    const myPatients = state.patients.filter(p=>p.dentistId===did);
+    const myAppts = summary.upcomingAppointments || [];
+    const todays = summary.todayAppointments || [];
+    const myPatients = summary.patients || 0;
     root.innerHTML = `
       <div class="stat-grid">
         <div class="stat-card accent"><div class="label">Today's appointments</div><div class="value">${todays.length}</div><div class="hint">${todayStr===todayStr?'Scheduled for today':''}</div></div>
-        <div class="stat-card"><div class="label">My patients</div><div class="value">${myPatients.length}</div><div class="hint">Assigned to you</div></div>
-        <div class="stat-card"><div class="label">Pending requests</div><div class="value">${myAppts.filter(a=>a.status==='Requested').length}</div><div class="hint">Awaiting front-desk confirmation</div></div>
-        <div class="stat-card"><div class="label">Active prescriptions</div><div class="value">${state.prescriptions.filter(r=>r.dentistId===did && r.status==='Active').length}</div><div class="hint">Currently in progress</div></div>
+        <div class="stat-card"><div class="label">My patients</div><div class="value">${myPatients}</div><div class="hint">Assigned to you</div></div>
+        <div class="stat-card"><div class="label">Pending requests</div><div class="value">${summary.pendingAppointments || 0}</div><div class="hint">Awaiting front-desk confirmation</div></div>
+        <div class="stat-card"><div class="label">Active prescriptions</div><div class="value">${summary.activePrescriptions || 0}</div><div class="hint">Currently in progress</div></div>
       </div>
       <div class="dash-grid">
         <div class="panel">
@@ -113,15 +114,15 @@ function renderDashboard(){
   }
 
   if(role === 'Clinic Staff'){
-    const todays = state.appointments.filter(a=>a.date===todayStr && a.status!=='Cancelled');
-    const pendingPay = state.transactions.filter(t=>t.status!=='Paid').length;
-    const requests = state.appointments.filter(a=>a.status==='Requested');
+    const todays = summary.todayAppointments || [];
+    const pendingPay = summary.pendingTransactions || 0;
+    const requests = summary.requestedAppointmentList || [];
     root.innerHTML = `
       <div class="stat-grid">
         <div class="stat-card accent"><div class="label">Today's appointments</div><div class="value">${todays.length}</div><div class="hint">Across all dentists</div></div>
         <div class="stat-card"><div class="label">Pending payments</div><div class="value">${pendingPay}</div><div class="hint">Invoices awaiting settlement</div></div>
         <div class="stat-card"><div class="label">Appointment requests</div><div class="value">${requests.length}</div><div class="hint">Waiting to be confirmed</div></div>
-        <div class="stat-card"><div class="label">Total patients</div><div class="value">${state.patients.length}</div><div class="hint">Registered on file</div></div>
+        <div class="stat-card"><div class="label">Total patients</div><div class="value">${summary.patients || 0}</div><div class="hint">Registered on file</div></div>
       </div>
       <div class="dash-grid">
         <div class="panel">
@@ -145,7 +146,7 @@ function renderDashboard(){
 
   if(role === 'Clinic Owner'){
     const clinic = state.clinic?.clinic;
-    const pendingAppointments = state.appointments.filter(appointment=>appointment.status==='Requested'||appointment.status==='Reschedule Requested').length;
+    const pendingAppointments = summary.pendingAppointments || 0;
     const pendingDocuments = state.clinic?.documents?.filter(document=>document.status==='Pending Review').length || 0;
     const activeDentists = state.clinic?.dentists?.filter(dentist=>dentist.active).length || 0;
     root.innerHTML = `
@@ -166,18 +167,16 @@ function renderDashboard(){
   }
 
   // Administrator
-  const todaysAppointments = state.appointments
-    .filter(a=>a.date===todayStr && a.status!=='Cancelled')
-    .sort((a,b)=>a.time.localeCompare(b.time));
-  const paidAmount = state.transactions.filter(t=>t.status==='Paid').reduce((s,t)=>s+Number(t.amount),0);
-  const pendingAmount = state.transactions.filter(t=>t.status!=='Paid').reduce((s,t)=>s+Number(t.amount),0);
+  const todaysAppointments = summary.todayAppointments || [];
+  const paidAmount = Number(summary.paidAmount || 0);
+  const pendingAmount = Number(summary.outstandingAmount || 0);
   root.innerHTML = `
     <div class="dashboard-intro">
       <div><span class="section-eyebrow">CLINIC OVERVIEW</span><h1>Good ${new Date().getHours()<12?'morning':new Date().getHours()<17?'afternoon':'evening'}, ${escapeHtml(state.currentUser.name.split(' ')[0])}</h1><p>Here is the latest for your clinic. Today is ${escapeHtml(new Date().toLocaleDateString('en-US',{weekday:'long', month:'long', day:'numeric'}))}.</p></div>
       <button class="btn btn-primary" id="qa-newappt">${ICONS.cal_plus} Schedule appointment</button>
     </div>
     <div class="stat-grid">
-      <div class="stat-card"><div class="stat-top"><div class="label">Total patients</div><span class="metric-icon teal">${ICONS.patients}</span></div><div class="value">${state.patients.length}</div><div class="hint">Registered patient charts</div></div>
+      <div class="stat-card"><div class="stat-top"><div class="label">Total patients</div><span class="metric-icon teal">${ICONS.patients}</span></div><div class="value">${summary.patients || 0}</div><div class="hint">Registered patient charts</div></div>
       <div class="stat-card"><div class="stat-top"><div class="label">Today's appointments</div><span class="metric-icon blue">${ICONS.appointments}</span></div><div class="value">${todaysAppointments.length}</div><div class="hint">${todaysAppointments.filter(a=>a.status==='Completed').length} completed so far</div></div>
       <div class="stat-card"><div class="stat-top"><div class="label">Revenue collected</div><span class="metric-icon green">${ICONS.cash}</span></div><div class="value">${formatMoney(paidAmount)}</div><div class="hint">Payments marked as paid</div></div>
       <div class="stat-card"><div class="stat-top"><div class="label">Outstanding balance</div><span class="metric-icon coral">${ICONS.alert}</span></div><div class="value">${formatMoney(pendingAmount)}</div><div class="hint">Pending and overdue</div></div>
@@ -239,12 +238,18 @@ function renderDashboardClinicResults(rawQuery){
 }
 
 function renderDashboardActivity(){
-  const activity = [
-    ...state.patients.map(p=>({date:p.registered, icon:ICONS.patients, title:'Patient registered', detail:p.name})),
-    ...state.appointments.map(a=>({date:a.date, icon:ICONS.appointments, title:'Appointment scheduled', detail:`${patientName(a.patientId)} · ${a.type}`})),
-    ...state.dentalRecords.map(r=>({date:r.date, icon:ICONS.records, title:'Dental record updated', detail:`${patientName(r.patientId)} · ${r.procedure}`})),
-    ...state.transactions.filter(t=>t.status==='Paid').map(t=>({date:t.date, icon:ICONS.cash, title:'Payment received', detail:`${patientName(t.patientId)} · ${formatMoney(t.amount)}`})),
-  ].filter(item=>item.date).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);
+  const recentActivity = state.dashboardSummary?.recentActivity || [];
+  const activityIcons = {
+    patient: ICONS.patients,
+    appointment: ICONS.appointments,
+    record: ICONS.records,
+    payment: ICONS.transactions,
+  };
+  const activity = recentActivity.map(event=>({
+    ...event,
+    icon: activityIcons[event.type] || ICONS.dashboard,
+    detail: event.amount === null ? event.detail : `${event.detail} · ${formatMoney(event.amount)}`,
+  })).filter(item=>item.date).slice(0,5);
   if(!activity.length) return emptyState('No recent activity', 'New registrations and clinic updates will appear here.');
   return `<div class="activity-list">${activity.map(item=>`<div class="activity-item"><span class="activity-icon">${item.icon}</span><div><strong>${escapeHtml(item.title)}</strong><span>${escapeHtml(item.detail)}</span></div><time>${formatDate(item.date)}</time></div>`).join('')}</div>`;
 }

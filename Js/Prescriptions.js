@@ -1,14 +1,15 @@
 /* ======================================================================
    PRESCRIPTIONS MODULE
 ====================================================================== */
-function renderPrescriptions(){
+let prescriptionPage = 1;
+async function renderPrescriptions(){
   const role = state.currentUser.role;
   const canEdit = role==='Administrator' || role==='Dentist';
   const root = document.getElementById('view-content');
-  let list = state.prescriptions.slice();
-  if(role==='Dentist') list = list.filter(r=>r.dentistId===state.currentUser.id);
-  if(role==='Patient') list = list.filter(r=>r.patientId===state.currentUser.id);
-  list = list.sort((a,b)=> b.date.localeCompare(a.date));
+  root.innerHTML = '<div class="panel"><div class="panel-body">Loading prescriptions…</div></div>';
+  const result = await apiGetPage('/prescriptions', prescriptionPage, {});
+  const list = result.items;
+  state.prescriptions = list;
 
   root.innerHTML = `
     <div class="panel">
@@ -19,8 +20,10 @@ function renderPrescriptions(){
       <div class="panel-body">
         ${list.length ? buildRxTable(list, role, canEdit) : emptyState('No prescriptions yet', 'Prescriptions written by dentists will appear here.')}
       </div>
+      ${paginationMarkup(result)}
     </div>`;
 
+  bindPagination(root, page=>{ prescriptionPage = page; renderPrescriptions(); });
   if(canEdit) document.getElementById('add-rx-btn').addEventListener('click', ()=> openPrescriptionForm('add'));
   root.querySelectorAll('[data-view-rx]').forEach(el=> el.addEventListener('click', ()=> openRxDetail(el.dataset.viewRx)));
   root.querySelectorAll('[data-edit-rx]').forEach(el=> el.addEventListener('click', ()=> openPrescriptionForm('edit', el.dataset.editRx)));

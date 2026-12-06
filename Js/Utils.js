@@ -25,6 +25,23 @@ function statusBadge(status){
   return `<span class="badge ${map[status]||'badge-muted'}">${escapeHtml(status)}</span>`;
 }
 
+function paginationMarkup(result){
+  if(!result || result.totalPages <= 1) return '';
+  return `<nav class="pagination" aria-label="List pages">
+    <span>Page ${result.page} of ${result.totalPages} · ${result.total} records</span>
+    <div>
+      <button type="button" class="btn btn-outline btn-sm" data-list-page="${result.page-1}" ${result.page<=1?'disabled':''}>Previous</button>
+      <button type="button" class="btn btn-outline btn-sm" data-list-page="${result.page+1}" ${result.page>=result.totalPages?'disabled':''}>Next</button>
+    </div>
+  </nav>`;
+}
+
+function bindPagination(root, onPage){
+  root.querySelectorAll('[data-list-page]').forEach(button=>{
+    button.addEventListener('click',()=>onPage(Number(button.dataset.listPage)));
+  });
+}
+
 /* ---- Toasts ---- */
 function showToast(message, type){
   type = type || 'success';

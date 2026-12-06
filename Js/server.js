@@ -118,7 +118,8 @@ app.get('/api/health', async (req, res) => {
     await pool.query('SELECT 1');
     res.json({ status: 'ok', database: 'connected' });
   } catch (err) {
-    res.status(500).json({ status: 'error', database: 'not connected', detail: err.message });
+    console.error('Database health check failed:', err);
+    res.status(500).json({ status: 'error', database: 'not connected' });
   }
 });
 
@@ -132,8 +133,19 @@ app.use('/Js', express.static(__dirname));
 app.use('/api', apiRoutes);
 app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
-  const status = error.code === 'LIMIT_FILE_SIZE' ? 413 : error.message === 'Origin is not allowed.' ? 403 : 400;
-  res.status(status).json({ error: status === 413 ? 'Document exceeds the 10 MB upload limit.' : error.message || 'The request could not be completed.' });
+  const errorStatus = Number.isInteger(error.statusCode) ? error.statusCode : error.status;
+  let status = 500;
+  if (error.code === 'LIMIT_FILE_SIZE') status = 413;
+  else if (error.message === 'Origin is not allowed.') status = 403;
+  else if (Number.isInteger(errorStatus) && errorStatus >= 400 && errorStatus < 500) status = errorStatus;
+  else if (error.name === 'MulterError') status = 400;
+  if (status >= 500) console.error('Unhandled API error:', error);
+  const message = status === 413
+    ? 'Document exceeds the 10 MB upload limit.'
+    : status >= 500
+      ? 'The request could not be completed.'
+      : error.message || 'The request could not be completed.';
+  res.status(status).json({ error: message });
 });
 
 app.listen(PORT, () => {
