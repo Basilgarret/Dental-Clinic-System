@@ -1,0 +1,91 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Wellstone Dental API",
+    "version": "1.0.0",
+    "description": "Clinic directory and dental clinic management API."
+  },
+  "servers": [
+    {
+      "url": "/api"
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Check API and database health",
+        "responses": {
+          "200": {
+            "description": "API and database are available."
+          },
+          "500": {
+            "description": "Database is unavailable."
+          }
+        }
+      }
+    },
+    "/clinics": {
+      "get": {
+        "summary": "List approved clinics",
+        "parameters": [
+          {
+            "name": "city",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "region",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "specialization",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "service",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Approved clinic directory."
+          }
+        }
+      }
+    },
+    "/clinics/{clinicId}": {
+      "get": {
+        "summary": "Get an approved clinic",
+        "parameters": [
+          {
+            "name": "clinicId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Clinic details."
+          },
+          "404": {
+            "description": "Clinic not found."
+          }
+        }
+      }
+    }
+  }
+}

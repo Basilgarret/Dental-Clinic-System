@@ -1,0 +1,329 @@
+{
+  "id": null,
+  "uid": "patient-load-test",
+  "title": "Dental Clinic Six-Action Load Test",
+  "tags": ["k6", "dental-clinic"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 4,
+  "refresh": "15s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "test_run",
+        "label": "Test run",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "query_result(sort_desc(max by (test_run) (max_over_time(timestamp(k6_vus{test_run!=\"\"})[7d:1m]))))",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "regex": "/test_run=\"([^\"]+)\"/",
+        "refresh": 1,
+        "current": {
+          "selected": false,
+          "text": "",
+          "value": ""
+        },
+        "options": [],
+        "multi": false,
+        "includeAll": false,
+        "hide": 0,
+        "skipUrlSync": false,
+        "sort": 0
+      },
+      {
+        "name": "dataset_size",
+        "label": "Database load (seeded records)",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(k6_vus{test_run=\"$test_run\"}, dataset_size)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 1,
+        "current": {
+          "selected": false,
+          "text": "",
+          "value": ""
+        },
+        "options": [],
+        "multi": false,
+        "includeAll": false,
+        "hide": 0,
+        "skipUrlSync": false,
+        "sort": 0
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Active virtual users",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [
+        {
+          "expr": "k6_vus{test_run=\"$test_run\"}",
+          "legendFormat": "{{dataset_size}} records",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []},
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0}
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Cumulative HTTP requests",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [
+        {
+          "expr": "sum by (dataset_size) (k6_http_reqs_total{test_run=\"$test_run\"})",
+          "legendFormat": "{{dataset_size}} rows",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []},
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0}
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Average duration by workflow action",
+      "description": "Elapsed time for each of the six workflow groups, including the HTTP requests and checks inside that action.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [
+        {
+          "expr": "sum by (workflow, dataset_size) (k6_workflow_duration_milliseconds_sum{test_run=\"$test_run\"}) / sum by (workflow, dataset_size) (k6_workflow_duration_milliseconds_count{test_run=\"$test_run\"})",
+          "legendFormat": "{{workflow}} ({{dataset_size}} rows)",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {"defaults": {"unit": "ms"}, "overrides": []},
+      "gridPos": {"h": 9, "w": 24, "x": 0, "y": 8}
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Response time by endpoint (average and p95)",
+      "description": "Mean response time for each named API endpoint over the selected test run.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [
+        {
+          "expr": "sum by (name, dataset_size) (k6_http_req_duration_milliseconds_sum{test_run=\"$test_run\"}) / sum by (name, dataset_size) (k6_http_req_duration_milliseconds_count{test_run=\"$test_run\"})",
+          "legendFormat": "avg {{name}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {"defaults": {"unit": "ms"}, "overrides": []},
+      "gridPos": {"h": 10, "w": 24, "x": 0, "y": 17}
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Overall average workflow response time",
+      "description": "Arithmetic mean of the six workflow-average durations. This gives each user action equal weight.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [
+        {
+          "expr": "avg by (dataset_size) (sum by (workflow, dataset_size) (k6_workflow_duration_milliseconds_sum{test_run=\"$test_run\"}) / sum by (workflow, dataset_size) (k6_workflow_duration_milliseconds_count{test_run=\"$test_run\"}))",
+          "legendFormat": "{{dataset_size}} records",
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {"unit": "ms", "noValue": "No data"},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false},
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto"
+      },
+      "gridPos": {"h": 5, "w": 8, "x": 0, "y": 27}
+    },
+    {
+      "id": 12,
+      "type": "stat",
+      "title": "Overall average HTTP response time",
+      "description": "Mean response time across individual HTTP requests. It is request-weighted and differs from the equal-weight average of the six workflow durations.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [
+        {
+          "expr": "sum by (dataset_size) (k6_http_req_duration_milliseconds_sum{test_run=\"$test_run\"}) / sum by (dataset_size) (k6_http_req_duration_milliseconds_count{test_run=\"$test_run\"})",
+          "legendFormat": "{{dataset_size}} records",
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {"defaults": {"unit": "ms", "noValue": "No data"}, "overrides": []},
+      "options": {
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false},
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto"
+      },
+      "gridPos": {"h": 5, "w": 8, "x": 8, "y": 27}
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "HTTP request error rate",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [
+        {
+          "expr": "100 * ((sum by (dataset_size) (k6_http_req_failed_total{test_run=\"$test_run\",condition=\"nonzero\"}) or on (dataset_size) (0 * sum by (dataset_size) (k6_http_reqs_total{test_run=\"$test_run\"}))) / sum by (dataset_size) (k6_http_reqs_total{test_run=\"$test_run\"}))",
+          "legendFormat": "{{dataset_size}} rows",
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {"unit": "percent", "min": 0, "max": 100, "noValue": "No data"},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false},
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto"
+      },
+      "gridPos": {"h": 5, "w": 8, "x": 16, "y": 27}
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Functional check failure rate",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [
+        {
+          "expr": "100 * ((sum by (dataset_size) (k6_checks_total{test_run=\"$test_run\",condition=\"zero\"}) or on (dataset_size) (0 * sum by (dataset_size) (k6_checks_total{test_run=\"$test_run\"}))) / sum by (dataset_size) (k6_checks_total{test_run=\"$test_run\"}))",
+          "legendFormat": "{{dataset_size}} rows",
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {"unit": "percent", "min": 0, "max": 100, "noValue": "No data"},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false},
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto"
+      },
+      "gridPos": {"h": 5, "w": 8, "x": 0, "y": 32}
+    },
+    {
+      "id": 14,
+      "type": "stat",
+      "title": "Post-load API recovery time",
+      "description": "Time from the end of the load profile until the API and database health check first succeeds. A timeout means health was not restored during the 30-probe recovery window.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [
+        {
+          "expr": "sum by (result) (k6_recovery_time_milliseconds_sum{test_run=\"$test_run\"}) / sum by (result) (k6_recovery_time_milliseconds_count{test_run=\"$test_run\"})",
+          "legendFormat": "{{result}}",
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {"defaults": {"unit": "ms", "noValue": "No recovery probe"}, "overrides": []},
+      "options": {
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false},
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto"
+      },
+      "gridPos": {"h": 5, "w": 8, "x": 8, "y": 32}
+    },
+    {
+      "id": 13,
+      "type": "text",
+      "title": "Stress-test parameters",
+      "options": {
+        "mode": "markdown",
+        "content": "**Seeded database load:** ${dataset_size} synthetic records. **Concurrent users:** see the active-virtual-users chart. **Actions:** the six workflow timings above. The stress profile ramps through increasing user levels; the k6 summary identifies the last stage reached and reports exact p95 latency."
+      },
+      "gridPos": {"h": 4, "w": 24, "x": 0, "y": 37}
+    },
+    {
+      "id": 9,
+      "type": "table",
+      "title": "HTTP failure modes by endpoint and status",
+      "description": "Rows appear when k6 marks an HTTP request as failed. Status 0 with a transport error indicates connection/network failure; HTTP status codes indicate server/client responses.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [
+        {
+          "expr": "sum by (name, status, error, error_code) (k6_http_req_failed_total{test_run=\"$test_run\",condition=\"nonzero\"})",
+          "format": "table",
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []},
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {"show": false, "reducer": ["sum"], "countRows": false}
+      },
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 41}
+    },
+    {
+      "id": 10,
+      "type": "table",
+      "title": "Failed functional checks",
+      "description": "A failed check means the endpoint returned a response but the workflow assertion did not pass. Empty results mean no failed checks were recorded.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [
+        {
+          "expr": "sum by (check) (k6_checks_total{test_run=\"$test_run\",condition=\"zero\"})",
+          "format": "table",
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []},
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {"show": false, "reducer": ["sum"], "countRows": false}
+      },
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 41}
+    },
+    {
+      "id": 11,
+      "type": "text",
+      "title": "Observations and failure-mode guide",
+      "options": {
+        "mode": "markdown",
+        "content": "### Observation and failure-mode guide\n- **Average response by action** shows the duration of each of the six workflows. The overall workflow average is the arithmetic mean of those six averages.\n- **Overall HTTP response time** is the request-weighted mean across individual requests, so it is not the same as the overall workflow average.\n- **HTTP error rate** counts failed HTTP requests. **Functional check failure rate** separately captures responses that failed expected behavior or data-shape checks.\n- **Post-load API recovery time** measures how long the API/database health check takes to succeed after the load profile ramps down. `timeout` means no healthy response within 30 probes.\n- **Failure tables** show failed endpoints, status codes, transport errors, and failed checks. Status `0` with a transport error indicates no HTTP response was received.\n- Compare latency with the configured targets (average <= 2,000 ms and p95 <= 3,000 ms). Use the k6 end-of-test summary for exact p95/p99 values; the exported histogram has a 10-second ceiling.\n\nUse the **Test run** selector to isolate a run. A missing graph means metric data is unavailable, not zero latency."
+      },
+      "gridPos": {"h": 9, "w": 24, "x": 0, "y": 49}
+    }
+  ]
+}
