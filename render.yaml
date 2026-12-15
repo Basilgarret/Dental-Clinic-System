@@ -5,6 +5,7 @@ services:
     plan: free
     buildCommand: npm ci --prefix Js && npm test
     startCommand: npm start
+    preDeployCommand: npm run migrate
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
@@ -12,6 +13,28 @@ services:
       - key: SESSION_SECRET
         generateValue: true
       - key: DATABASE_URL
-        sync: false
+        fromDatabase:
+          name: clearview-dental-db
+          property: connectionString
       - key: APP_BASE_URL
         sync: false
+      - key: CLIENT_ORIGINS
+        sync: false
+      - key: GOOGLE_MAPS_API_KEY
+        sync: false
+      - key: GMAIL_CLIENT_ID
+        sync: false
+      - key: GMAIL_CLIENT_SECRET
+        sync: false
+      - key: GMAIL_REDIRECT_URI
+        sync: false
+      - key: GMAIL_REFRESH_TOKEN
+        sync: false
+      - key: GMAIL_SENDER_EMAIL
+        sync: false
+      - key: PGPOOL_MAX
+        value: "10"
+
+databases:
+  - name: clearview-dental-db
+    plan: free

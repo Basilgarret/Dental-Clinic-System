@@ -20,5 +20,8 @@
     "url": "https://github.com/Basilgarret/Dental-Clinic-System/issues"
   },
   "homepage": "https://github.com/Basilgarret/Dental-Clinic-System#readme",
+  "engines": {
+    "node": ">=20 <25"
+  },
   "dependencies": {}
 }

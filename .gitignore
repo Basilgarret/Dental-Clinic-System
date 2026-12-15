@@ -3,3 +3,8 @@
 /Js/.dev-session-secret
 /Js/uploads/
 /Js/node_modules/
+*.dump
+*.backup
+*.sql.gz
+*.tar
+*.zip

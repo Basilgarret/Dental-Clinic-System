@@ -148,7 +148,18 @@ app.use((error, req, res, next) => {
   res.status(status).json({ error: message });
 });
 
-app.listen(PORT, () => {
-  console.log(`Wellstone Dental API running at http://localhost:${PORT}`);
-  console.log(`Health check: http://localhost:${PORT}/api/health`);
+const server = app.listen(PORT, '0.0.0.0', () => {
+  console.log(`Wellstone Dental API listening on port ${PORT}`);
+  console.log(`Health check: http://0.0.0.0:${PORT}/api/health`);
 });
+
+function shutdown(signal) {
+  console.log(`${signal} received; closing the HTTP server.`);
+  server.close(() => {
+    pool.end().finally(() => process.exit(0));
+  });
+  setTimeout(() => process.exit(1), 10000).unref();
+}
+
+process.once('SIGTERM', () => shutdown('SIGTERM'));
+process.once('SIGINT', () => shutdown('SIGINT'));
