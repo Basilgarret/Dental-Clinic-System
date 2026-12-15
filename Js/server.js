@@ -43,6 +43,7 @@ const allowedOrigins = new Set([
   `http://127.0.0.1:${PORT}`,
   'http://localhost:5500',
   'http://127.0.0.1:5500',
+  ...(process.env.APP_BASE_URL ? [process.env.APP_BASE_URL.replace(/\/+$/, '')] : []),
   ...(process.env.CLIENT_ORIGINS || '').split(',').map((origin) => origin.trim()).filter(Boolean),
 ]);
 function isDevelopmentOrigin(origin) {
